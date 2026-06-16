@@ -1,0 +1,48 @@
+name: Release
+
+# CD: cut a release by pushing a tag, e.g. `git tag v1.1.0 && git push origin v1.1.0`.
+# Publishes the hardened sandbox image to Docker Hub and attaches the per-browser
+# extension zips to a GitHub Release. Store submission stays manual.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create the GitHub Release
+
+jobs:
+  image:
+    name: Push hardened image to Docker Hub
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: docker
+          push: true
+          tags: |
+            luisyax/linkcage-sandbox:hardened
+            luisyax/linkcage-sandbox:${{ github.ref_name }}
+
+  extension:
+    name: Build extension zips + GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build per-browser zips
+        run: python scripts/build-extension.py
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true

@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python host (lint, compile, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff pytest -r requirements.txt
+      - name: Lint (fatal rules only)
+        run: ruff check --select E9,F63,F7,F82 host scripts tests
+      - name: Byte-compile
+        run: python -m py_compile host/*.py scripts/*.py
+      - name: Unit tests
+        run: pytest -q
+
+  shell:
+    name: Shell scripts (shellcheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - run: shellcheck setup.sh host/launcher.sh
+
+  powershell:
+    name: PowerShell (PSScriptAnalyzer)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Analyze setup.ps1
+        shell: pwsh
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $errors = Invoke-ScriptAnalyzer -Path setup.ps1 -Severity Error
+          $errors | Format-Table -AutoSize
+          if ($errors) { throw "PSScriptAnalyzer found $($errors.Count) error(s)" }
+
+  extension:
+    name: Extension (manifests, lint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate manifest JSON
+        run: |
+          python -m json.tool extension/manifest.json > /dev/null
+          python -m json.tool extension/manifest.firefox.json > /dev/null
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: web-ext lint (informational)
+        run: npx --yes web-ext lint --source-dir extension --self-hosted || true
